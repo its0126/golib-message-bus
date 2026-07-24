@@ -49,7 +49,15 @@ func (cg *ConsumerGroupHandler) Cleanup(sess sarama.ConsumerGroupSession) error 
 func (cg *ConsumerGroupHandler) ConsumeClaim(sess sarama.ConsumerGroupSession, claim sarama.ConsumerGroupClaim) error {
 	for {
 		select {
-		case msg := <-claim.Messages():
+		case msg, ok := <-claim.Messages():
+			// The claim's message channel is closed on rebalance/session end.
+			// A receive from the closed channel yields a nil message; mapping
+			// it would panic, so exit and let sarama rebalance (required by
+			// the sarama.ConsumerGroupHandler contract).
+			if !ok {
+				log.Infof("Message channel closed, [%s] stops taking new messages", cg.handlerName)
+				return nil
+			}
 			cg.handler.HandlerFunc(cg.mapper.ToCoreConsumerMessage(msg))
 
 			// Mark this message as consumed
